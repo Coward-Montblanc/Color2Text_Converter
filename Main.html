@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>유니코드 에녹어 변환기</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --panel: #ffffff;
+      --text: #202124;
+      --muted: #666b73;
+      --line: #d9dde5;
+      --accent: #3f6df6;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 28px 18px 48px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 800px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04);
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 18px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 15px;
+      line-height: 1.6;
+      font-family: inherit;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0;
+    }
+
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 9px 14px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: #e8ecf8;
+      color: #24304a;
+    }
+
+    button:hover { filter: brightness(0.97); }
+
+    .result-box {
+      min-height: 130px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fbfcff;
+      overflow: auto;
+    }
+
+    #colorResult.result-box {
+      padding: 0;
+      min-height: 0;
+      border-radius: 0;
+      line-height: 0;
+    }
+
+    .color-line {
+      display: grid;
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+      gap: 0;
+      align-items: stretch;
+      justify-content: stretch;
+      align-content: start;
+      width: 100%;
+    }
+
+    .swatch {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      height: auto;
+      border-radius: 0;
+      border: 0;
+      display: block;
+    }
+
+    .json-output {
+      margin-top: 12px;
+      width: 100%;
+      min-height: 90px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .decoded {
+      white-space: pre-wrap;
+      line-height: 1.7;
+      font-size: 16px;
+    }
+
+    .file-drop {
+      margin-top: 12px;
+      border: 2px dashed var(--line);
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      color: var(--muted);
+      background: #fafbff;
+      transition: 0.15s ease;
+      user-select: none;
+    }
+
+    .file-drop.is-dragover {
+      border-color: var(--accent);
+      background: #eef4ff;
+      color: #1d2b53;
+    }
+
+    .note {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>유니코드 에녹어 변환기</h1>
+
+    <div class="grid">
+      <section>
+        <h2>텍스트 → 색상</h2>
+        <textarea id="inputText" placeholder="예: 안녕하세요 Hello こんにちは">안녕하세요 Hello!
+인공어 テスト 123입니다.
+今日はいい天気です🙂</textarea>
+
+        <div class="buttons">
+          <button id="encodeButton" type="button">색상으로 변환</button>
+          <button id="copyJsonButton" class="secondary" type="button">색상 코드 복사</button>
+          <button id="downloadPngButton" class="secondary" type="button">PNG 저장</button>
+          <button id="scaleButton" class="secondary" type="button">비율: 10칸 / 32px</button>
+        </div>
+
+        <div id="colorResult" class="result-box color-line"></div>
+        <textarea id="jsonOutput" class="json-output" readonly placeholder="변환된 색상 코드 JSON이 여기에 표시됩니다."></textarea>
+      </section>
+
+      <section>
+        <h2>색상 / 이미지 → 텍스트</h2>
+        <textarea id="inputColors" placeholder='예: ["#a1b2c3", "#3366aa"] 같은 JSON 배열 또는 #rrggbb 목록'></textarea>
+
+        <div class="buttons">
+          <button id="decodeButton" type="button">텍스트로 복원</button>
+          <button id="loadCurrentButton" class="secondary" type="button">현재 색상 코드 불러오기</button>
+          <button id="openImageButton" class="secondary" type="button">이미지 파일 열기</button>
+        </div>
+
+        <input id="imageFileInput" type="file" accept="image/png" hidden>
+
+        <div id="dropZone" class="file-drop">
+          PNG 이미지를 여기로 드래그 & 드롭
+        </div>
+
+        <p class="note">
+          정확한 복원을 위해 PNG만 사용합니다.
+          공백과 줄바꿈도 일반 문자처럼 색상 1칸으로 저장됩니다.
+          PNG 입력은 10칸 / 20칸 / 30칸 / 40칸 형식을 자동 판별합니다.
+        </p>
+
+        <div id="decodeResult" class="result-box decoded"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    var GRID_MODES = [
+      { cols: 10, cellSize: 32 },
+      { cols: 20, cellSize: 16 },
+      { cols: 30, cellSize: 12 },
+      { cols: 40, cellSize: 8 }
+    ];
+
+    var currentGridModeIndex = 0;
+    var END_MARKER_ALPHA = 128;
+    var MAX_UNICODE = 0x10ffff;
+    var CODE_MASK = 0x1fffff;
+    var HALF_MASK = 0x0fff;
+    var ROUND_COUNT = 6;
+
+    var CATEGORY_NAMES = [
+      "한글",
+      "라틴/영어",
+      "숫자",
+      "일본어",
+      "CJK 한자",
+      "공백/제어문자",
+      "특수문자",
+      "기타/이모지"
+    ];
+
+    var currentHexes = [];
+
+    function getCurrentGridMode() {
+      return GRID_MODES[currentGridModeIndex];
+    }
+
+    function applyGridMode() {
+      var mode = getCurrentGridMode();
+      var colorResult = document.getElementById("colorResult");
+      var scaleButton = document.getElementById("scaleButton");
+
+      colorResult.style.gridTemplateColumns = "repeat(" + mode.cols + ", minmax(0, 1fr))";
+      scaleButton.textContent = "비율: " + mode.cols + "칸 / " + mode.cellSize + "px";
+    }
+
+    function cycleGridMode() {
+      currentGridModeIndex = (currentGridModeIndex + 1) % GRID_MODES.length;
+      applyGridMode();
+    }
+
+    function toHexByte(value) {
+      var s = Math.round(value).toString(16);
+      if (s.length < 2) return "0" + s;
+      return s.slice(-2);
+    }
+
+    function rgbToHex(r, g, b) {
+      return "#" + toHexByte(r) + toHexByte(g) + toHexByte(b);
+    }
+
+    function hexToRgb(hex) {
+      var normalized = String(hex).trim().replace(/^#/, "");
+      if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+        throw new Error("잘못된 색상 코드: " + hex);
+      }
+      return [
+        parseInt(normalized.slice(0, 2), 16),
+        parseInt(normalized.slice(2, 4), 16),
+        parseInt(normalized.slice(4, 6), 16)
+      ];
+    }
+
+    function rgbToNumber(r, g, b) {
+      return ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff);
+    }
+
+    function numberToHexColor(value) {
+      value = value & 0xffffff;
+      return rgbToHex((value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff);
+    }
+
+    function hexColorToNumber(hex) {
+      var rgb = hexToRgb(hex);
+      return rgbToNumber(rgb[0], rgb[1], rgb[2]);
+    }
+
+    function getCharCategory(ch) {
+      var code = ch.codePointAt(0);
+
+      if ((code >= 0xac00 && code <= 0xd7a3) ||
+          (code >= 0x1100 && code <= 0x11ff) ||
+          (code >= 0x3130 && code <= 0x318f) ||
+          (code >= 0xa960 && code <= 0xa97f) ||
+          (code >= 0xd7b0 && code <= 0xd7ff)) {
+        return 0;
+      }
+
+      if ((code >= 0x0041 && code <= 0x005a) ||
+          (code >= 0x0061 && code <= 0x007a) ||
+          (code >= 0x00c0 && code <= 0x024f) ||
+          (code >= 0xff21 && code <= 0xff3a) ||
+          (code >= 0xff41 && code <= 0xff5a)) {
+        return 1;
+      }
+
+      if ((code >= 0x0030 && code <= 0x0039) ||
+          (code >= 0xff10 && code <= 0xff19)) {
+        return 2;
+      }
+
+      if ((code >= 0x3000 && code <= 0x303f) ||
+          (code >= 0x3040 && code <= 0x309f) ||
+          (code >= 0x30a0 && code <= 0x30ff) ||
+          (code >= 0x31f0 && code <= 0x31ff) ||
+          (code >= 0xff66 && code <= 0xff9f)) {
+        return 3;
+      }
+
+      if ((code >= 0x3400 && code <= 0x4dbf) ||
+          (code >= 0x4e00 && code <= 0x9fff) ||
+          (code >= 0xf900 && code <= 0xfaff) ||
+          (code >= 0x20000 && code <= 0x2ebef) ||
+          (code >= 0x30000 && code <= 0x3134f)) {
+        return 4;
+      }
+
+      if (code === 0x0009 || code === 0x000a || code === 0x000d || code === 0x0020 ||
+          code === 0x00a0 || code === 0x3000 ||
+          (code >= 0x2000 && code <= 0x200f) ||
+          (code >= 0x2028 && code <= 0x202f)) {
+        return 5;
+      }
+
+      if ((code >= 0x0021 && code <= 0x002f) ||
+          (code >= 0x003a && code <= 0x0040) ||
+          (code >= 0x005b && code <= 0x0060) ||
+          (code >= 0x007b && code <= 0x007e) ||
+          (code >= 0x2000 && code <= 0x206f) ||
+          (code >= 0x2190 && code <= 0x27bf) ||
+          (code >= 0xff00 && code <= 0xffef)) {
+        return 6;
+      }
+
+      return 7;
+    }
+
+    function packChar(ch) {
+      var codePoint = ch.codePointAt(0);
+      var category = getCharCategory(ch);
+      return (category * 0x200000) + codePoint;
+    }
+
+    function unpackToChar(packed) {
+      var codePoint = packed & CODE_MASK;
+
+      if (codePoint > MAX_UNICODE) {
+        return "�";
+      }
+
+      try {
+        return String.fromCodePoint(codePoint);
+      } catch (error) {
+        return "�";
+      }
+    }
+
+    function unpackCategory(packed) {
+      return Math.floor(packed / 0x200000) & 0x07;
+    }
+
+    function rotateLeft12(value, amount) {
+      amount = amount % 12;
+      return ((value << amount) | (value >> (12 - amount))) & HALF_MASK;
+    }
+
+    function roundFunction12(value, round, index) {
+      var x = value & HALF_MASK;
+      var idx = index % 4096;
+      var key = ((idx * 73) + (round * 997) + 0x9e3) & HALF_MASK;
+
+      x = (x + key) & HALF_MASK;
+      x = x ^ rotateLeft12(x, 5) ^ rotateLeft12(x, 9);
+      x = (x + ((idx * 131) ^ (round * 619) ^ 0x7ab)) & HALF_MASK;
+      x = (x * 109 + 0x35d + round * 37) & HALF_MASK;
+      x = x ^ (x >> 3) ^ rotateLeft12(key, round + 1);
+
+      return x & HALF_MASK;
+    }
+
+    function feistelEncrypt24(value, index) {
+      var left = (value >> 12) & HALF_MASK;
+      var right = value & HALF_MASK;
+      var round;
+      var nextLeft;
+      var nextRight;
+      var f;
+
+      for (round = 0; round < ROUND_COUNT; round++) {
+        f = roundFunction12(right, round, index);
+        nextLeft = right;
+        nextRight = (left ^ f) & HALF_MASK;
+        left = nextLeft;
+        right = nextRight;
+      }
+
+      return ((left << 12) | right) & 0xffffff;
+    }
+
+    function feistelDecrypt24(value, index) {
+      var left = (value >> 12) & HALF_MASK;
+      var right = value & HALF_MASK;
+      var round;
+      var oldLeft;
+      var oldRight;
+      var f;
+
+      for (round = ROUND_COUNT - 1; round >= 0; round--) {
+        f = roundFunction12(left, round, index);
+        oldRight = left;
+        oldLeft = (right ^ f) & HALF_MASK;
+        left = oldLeft;
+        right = oldRight;
+      }
+
+      return ((left << 12) | right) & 0xffffff;
+    }
+
+    function charToMosaicColor(ch, index) {
+      var packed = packChar(ch);
+      var mixed = feistelEncrypt24(packed, index);
+      return numberToHexColor(mixed);
+    }
+
+    function mosaicColorToChar(hex, index) {
+      var mixed = hexColorToNumber(hex);
+      var packed = feistelDecrypt24(mixed, index);
+      return unpackToChar(packed);
+    }
+
+    function getColorInfo(hex, index) {
+      var mixed = hexColorToNumber(hex);
+      var packed = feistelDecrypt24(mixed, index);
+      var category = unpackCategory(packed);
+      var codePoint = packed & CODE_MASK;
+      return "#" + hex.replace(/^#/, "").toUpperCase() + " / " + CATEGORY_NAMES[category] + " / U+" + codePoint.toString(16).toUpperCase();
+    }
+
+    function isValidDecodedPacked(packed) {
+      var category = unpackCategory(packed);
+      var codePoint = packed & CODE_MASK;
+      var ch;
+
+      if (codePoint > MAX_UNICODE) return false;
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) return false;
+
+      try {
+        ch = String.fromCodePoint(codePoint);
+      } catch (error) {
+        return false;
+      }
+
+      return getCharCategory(ch) === category;
+    }
+
+    function scoreHexes(hexes) {
+      var score = 0;
+      var i;
+      var mixed;
+      var packed;
+
+      for (i = 0; i < hexes.length; i++) {
+        mixed = hexColorToNumber(hexes[i]);
+        packed = feistelDecrypt24(mixed, i);
+        if (isValidDecodedPacked(packed)) {
+          score += 1;
+        }
+      }
+
+      return score;
+    }
+
+    function encodeText(text) {
+      var result = [];
+      var chars = Array.from(text);
+      var i;
+
+      for (i = 0; i < chars.length; i++) {
+        result.push(charToMosaicColor(chars[i], i));
+      }
+
+      return result;
+    }
+
+    function decodeHexes(hexes) {
+      var output = "";
+      var i;
+      var hex;
+
+      for (i = 0; i < hexes.length; i++) {
+        hex = normalizeHex(hexes[i]);
+        output += mosaicColorToChar(hex, i);
+      }
+
+      return output;
+    }
+
+    function normalizeHex(value) {
+      if (typeof value !== "string") {
+        throw new Error("문자열 색상 코드가 아닙니다: " + value);
+      }
+      var rgb = hexToRgb(value);
+      return rgbToHex(rgb[0], rgb[1], rgb[2]);
+    }
+
+    function parseColorInput(input) {
+      var trimmed = input.trim();
+      var parsed;
+      var matches;
+      var i;
+      var result;
+
+      if (!trimmed) return [];
+
+      try {
+        parsed = JSON.parse(trimmed);
+        if (!Array.isArray(parsed)) {
+          throw new Error("JSON은 배열이어야 합니다.");
+        }
+        result = [];
+        for (i = 0; i < parsed.length; i++) {
+          result.push(normalizeHex(parsed[i]));
+        }
+        return result;
+      } catch (jsonError) {
+        matches = trimmed.match(/#[0-9a-fA-F]{6}|[0-9a-fA-F]{6}/g);
+        if (!matches) throw jsonError;
+        result = [];
+        for (i = 0; i < matches.length; i++) {
+          result.push(normalizeHex(matches[i]));
+        }
+        return result;
+      }
+    }
+
+    function renderSwatches(hexes) {
+      var container = document.getElementById("colorResult");
+      var i;
+      var hex;
+      var swatch;
+
+      container.innerHTML = "";
+
+      for (i = 0; i < hexes.length; i++) {
+        hex = hexes[i];
+        swatch = document.createElement("span");
+        swatch.className = "swatch";
+        swatch.style.backgroundColor = hex;
+        swatch.title = getColorInfo(hex, i);
+        container.appendChild(swatch);
+      }
+    }
+
+    function encodeCurrentText() {
+      var text = document.getElementById("inputText").value;
+      currentHexes = encodeText(text);
+      renderSwatches(currentHexes);
+      document.getElementById("jsonOutput").value = JSON.stringify(currentHexes);
+    }
+
+    function decodeCurrentColors() {
+      var input = document.getElementById("inputColors").value;
+      var hexes;
+
+      try {
+        hexes = parseColorInput(input);
+        currentHexes = hexes;
+        renderSwatches(hexes);
+        document.getElementById("jsonOutput").value = JSON.stringify(hexes);
+        document.getElementById("decodeResult").textContent = decodeHexes(hexes);
+      } catch (error) {
+        document.getElementById("decodeResult").textContent = "복원 실패: " + error.message;
+      }
+    }
+
+    function buildExportCanvas(hexes, mode) {
+      var totalItems = hexes.length + 1;
+      var cols = mode.cols;
+      var cellSize = mode.cellSize;
+      var rows = Math.ceil(totalItems / cols);
+      var canvas = document.createElement("canvas");
+      var ctx;
+      var index;
+      var item;
+      var col;
+      var row;
+      var x;
+      var y;
+
+      canvas.width = cols * cellSize;
+      canvas.height = rows * cellSize;
+      ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (index = 0; index < totalItems; index++) {
+        item = index < hexes.length ? hexes[index] : "__END__";
+        col = index % cols;
+        row = Math.floor(index / cols);
+        x = col * cellSize;
+        y = row * cellSize;
+
+        if (item === "__END__") {
+          ctx.fillStyle = "rgba(0, 0, 0, " + (END_MARKER_ALPHA / 255) + ")";
+          ctx.fillRect(x, y, cellSize, cellSize);
+        } else {
+          ctx.fillStyle = item;
+          ctx.fillRect(x, y, cellSize, cellSize);
+        }
+      }
+
+      return canvas;
+    }
+
+    function downloadBlob(blob, fileName) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportCurrentImage() {
+      var canvas;
+      var dataUrl;
+      var a;
+      var mode = getCurrentGridMode();
+
+      if (!currentHexes.length) {
+        encodeCurrentText();
+      }
+
+      canvas = buildExportCanvas(currentHexes, mode);
+
+      if (canvas.toBlob) {
+        canvas.toBlob(function (blob) {
+          if (!blob) {
+            alert("이미지 생성에 실패했습니다.");
+            return;
+          }
+          downloadBlob(blob, "unicode-mosaic-language-" + mode.cols + "cols.png");
+        }, "image/png");
+      } else {
+        dataUrl = canvas.toDataURL("image/png");
+        a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = "unicode-mosaic-language-" + mode.cols + "cols.png";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    }
+
+    function isSupportedImageFile(file) {
+      var name = file && file.name ? file.name.toLowerCase() : "";
+      var type = file && file.type ? file.type : "";
+      if (type === "image/png") return true;
+      return /\.png$/.test(name);
+    }
+
+    function readHexesFromLoadedImageWithMode(img, mode) {
+      var cols = mode.cols;
+      var cellSize = img.naturalWidth / cols;
+      var estimatedRows = img.naturalHeight / cellSize;
+      var rows = Math.round(estimatedRows);
+      var canvas;
+      var ctx;
+      var hexes = [];
+      var row;
+      var col;
+      var sampleX;
+      var sampleY;
+      var data;
+      var r;
+      var g;
+      var b;
+      var a;
+
+      if (!isFinite(cellSize) || cellSize <= 0) {
+        throw new Error("이미지 폭을 해석할 수 없습니다.");
+      }
+
+      if (Math.abs(rows - estimatedRows) > 0.05) {
+        throw new Error("이 이미지는 프로그램 출력 형식과 맞지 않거나 크기가 변형되었습니다.");
+      }
+
+      canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+
+      for (row = 0; row < rows; row++) {
+        for (col = 0; col < cols; col++) {
+          sampleX = Math.min(img.naturalWidth - 1, Math.floor(col * cellSize + cellSize / 2));
+          sampleY = Math.min(img.naturalHeight - 1, Math.floor(row * cellSize + cellSize / 2));
+          data = ctx.getImageData(sampleX, sampleY, 1, 1).data;
+          r = data[0];
+          g = data[1];
+          b = data[2];
+          a = data[3];
+
+          if (a === 0) {
+            return hexes;
+          } else if (a > 0 && a < 255) {
+            return hexes;
+          } else {
+            hexes.push(rgbToHex(r, g, b));
+          }
+        }
+      }
+
+      return hexes;
+    }
+
+    function readHexesFromLoadedImage(img) {
+      var order = [];
+      var currentMode = getCurrentGridMode();
+      var i;
+      var mode;
+      var hexes;
+      var score;
+      var best = null;
+      var bestScore = -1;
+      var lastError = null;
+
+      order.push(currentMode);
+      for (i = 0; i < GRID_MODES.length; i++) {
+        if (GRID_MODES[i].cols !== currentMode.cols) {
+          order.push(GRID_MODES[i]);
+        }
+      }
+
+      for (i = 0; i < order.length; i++) {
+        mode = order[i];
+        try {
+          hexes = readHexesFromLoadedImageWithMode(img, mode);
+          score = scoreHexes(hexes);
+          if (score > bestScore) {
+            bestScore = score;
+            best = {
+              mode: mode,
+              hexes: hexes
+            };
+          }
+        } catch (error) {
+          lastError = error;
+        }
+      }
+
+      if (!best) {
+        throw lastError || new Error("이미지 해독에 실패했습니다.");
+      }
+
+      for (i = 0; i < GRID_MODES.length; i++) {
+        if (GRID_MODES[i].cols === best.mode.cols) {
+          currentGridModeIndex = i;
+          applyGridMode();
+          break;
+        }
+      }
+
+      return best.hexes;
+    }
+
+    function handleImageFile(file) {
+      var reader;
+
+      if (!file) return;
+
+      if (!isSupportedImageFile(file)) {
+        document.getElementById("decodeResult").textContent = "PNG 파일만 사용할 수 있습니다.";
+        return;
+      }
+
+      reader = new FileReader();
+
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var hexes;
+          try {
+            hexes = readHexesFromLoadedImage(img);
+            currentHexes = hexes;
+            renderSwatches(hexes);
+            document.getElementById("jsonOutput").value = JSON.stringify(hexes);
+            document.getElementById("inputColors").value = JSON.stringify(hexes);
+            document.getElementById("decodeResult").textContent = decodeHexes(hexes);
+          } catch (error) {
+            document.getElementById("decodeResult").textContent = "이미지 해독 실패: " + error.message;
+          }
+        };
+        img.onerror = function () {
+          document.getElementById("decodeResult").textContent = "이미지 파일을 읽을 수 없습니다.";
+        };
+        img.src = reader.result;
+      };
+
+      reader.onerror = function () {
+        document.getElementById("decodeResult").textContent = "파일 읽기에 실패했습니다.";
+      };
+
+      reader.readAsDataURL(file);
+    }
+
+    function copyTextFallback(text) {
+      var temp = document.createElement("textarea");
+      temp.value = text;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand("copy");
+      temp.remove();
+    }
+
+    document.getElementById("encodeButton").addEventListener("click", function () {
+      encodeCurrentText();
+    });
+
+    document.getElementById("decodeButton").addEventListener("click", function () {
+      decodeCurrentColors();
+    });
+
+    document.getElementById("loadCurrentButton").addEventListener("click", function () {
+      document.getElementById("inputColors").value = JSON.stringify(currentHexes);
+      decodeCurrentColors();
+    });
+
+    document.getElementById("copyJsonButton").addEventListener("click", function () {
+      var value = document.getElementById("jsonOutput").value;
+      if (!value) return;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(value).catch(function () {
+          copyTextFallback(value);
+        });
+      } else {
+        copyTextFallback(value);
+      }
+    });
+
+    document.getElementById("downloadPngButton").addEventListener("click", function () {
+      exportCurrentImage();
+    });
+
+    document.getElementById("scaleButton").addEventListener("click", function () {
+      cycleGridMode();
+    });
+
+    document.getElementById("openImageButton").addEventListener("click", function () {
+      document.getElementById("imageFileInput").click();
+    });
+
+    document.getElementById("imageFileInput").addEventListener("change", function (e) {
+      var file = e.target.files && e.target.files[0];
+      handleImageFile(file);
+      e.target.value = "";
+    });
+
+    var dropZone = document.getElementById("dropZone");
+
+    dropZone.addEventListener("dragover", function (e) {
+      e.preventDefault();
+      dropZone.classList.add("is-dragover");
+    });
+
+    dropZone.addEventListener("dragleave", function () {
+      dropZone.classList.remove("is-dragover");
+    });
+
+    dropZone.addEventListener("drop", function (e) {
+      var file;
+      e.preventDefault();
+      dropZone.classList.remove("is-dragover");
+      file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      handleImageFile(file);
+    });
+
+    applyGridMode();
+    encodeCurrentText();
+  </script>
+</body>
+</html>
